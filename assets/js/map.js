@@ -14,22 +14,30 @@
 
   const add = (tag, props) => new Promise((ok, no) => document.head.append(Object.assign(document.createElement(tag), { crossOrigin: 'anonymous', onload: ok, onerror: no, ...props })));
 
-  // The map in our colours: white land, grey water, grey roads, no blue
+  // A quiet map: white land, pale water with soft edges, thin grey roads, small spaced capitals
+  const grow = (...stops) => ['interpolate', ['exponential', 1.4], ['zoom'], ...stops];
   function recolour(style) {
+    style.layers = style.layers.filter(l => !/shield|boundary|casing|subtle|railway|aeroway|building|residential|ice|glacier|path/.test(l.id));
+    // Our own labels name the first four, and the rest sit right under a pin, so the map leaves them out
+    const ours = ['!', ['in', ['get', 'name'], ['literal', ['Ikoyi', 'Victoria Island', 'Lekki Phase I', 'Lekki Phase II', 'Lekki Phase 1', 'Lekki Phase 2', 'Eko Atlantic', 'Falomo', 'Chisco', 'Ilado']]]];
     for (const l of style.layers) {
-      const paint = l.paint || (l.paint = {}), id = l.id;
-      if (id === 'background') paint['background-color'] = '#FFFFFF';
-      else if (id === 'water') paint['fill-color'] = '#D4D4D4';
-      else if (l.type === 'fill') paint['fill-color'] = id === 'building' ? '#F1F1F1' : '#F7F7F7';
-      else if (l.type === 'line' && id === 'waterway') paint['line-color'] = '#D4D4D4';
-      else if (l.type === 'line' && /casing|minor|subtle/.test(id)) paint['line-color'] = '#DEDEDE';
-      else if (l.type === 'symbol') { paint['text-color'] = /^label_/.test(id) ? '#3A3A3A' : '#767676'; paint['text-halo-color'] = '#FFFFFF'; }
+      const id = l.id, city = /^label_city/.test(id);
+      if (id === 'background') l.paint = { 'background-color': '#FFFFFF' };
+      else if (id === 'water') l.paint = { 'fill-color': '#E2E2E2' };
+      else if (l.type === 'fill') l.paint = { 'fill-color': '#F6F6F6' };
+      else if (id === 'waterway') l.paint = { 'line-color': '#E2E2E2', 'line-width': 1.5 };
+      else if (/motorway|major/.test(id) && l.type === 'line') l.paint = { 'line-color': '#DFDFDF', 'line-width': grow(9, 0.7, 13, 1.6, 16, 6) };
+      else if (l.type === 'line') l.paint = { 'line-color': '#EEEEEE', 'line-width': grow(11, 0.5, 13, 1, 16, 5) };
+      else if (l.type === 'symbol') {
+        const road = /^highway/.test(id), water = /water/.test(id);
+        l.paint = { 'text-color': city ? '#4A4A4A' : road || water ? '#ABABAB' : '#8C8C8C', 'text-halo-color': water ? '#E2E2E2' : '#FFFFFF', 'text-halo-width': 1.2 };
+        l.layout = { ...l.layout, 'text-font': ['Noto Sans Regular'], 'text-size': city ? 15 : road ? 9 : 10, ...(city ? {} : { 'text-transform': 'uppercase', 'text-letter-spacing': 0.14 }) };
+        if (l['source-layer'] === 'place') l.filter = l.filter ? ['all', l.filter, ours] : ours;
+      }
     }
-    // Shields and state lines say nothing about where we work
-    style.layers = style.layers.filter(l => !/shield|boundary/.test(l.id));
-    // Our own labels name these four, so the map leaves them out
-    const ours = ['!', ['in', ['get', 'name'], ['literal', ['Ikoyi', 'Victoria Island', 'Lekki Phase I', 'Lekki Phase II', 'Lekki Phase 1', 'Lekki Phase 2']]]];
-    style.layers.filter(l => l['source-layer'] === 'place').forEach(l => { l.filter = l.filter ? ['all', l.filter, ours] : ours; });
+    // The light band where water meets the shore
+    const at = style.layers.findIndex(l => l.id === 'water'), sea = style.layers[at];
+    style.layers.splice(at + 1, 0, { id: 'shore', type: 'line', source: sea.source, 'source-layer': sea['source-layer'], filter: sea.filter, paint: { 'line-color': '#F4F4F4', 'line-width': grow(9, 2, 13, 9, 16, 18), 'line-blur': grow(9, 2, 13, 8, 16, 16) } });
     return style;
   }
 
